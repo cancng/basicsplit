@@ -6,9 +6,28 @@ Example: VPN only inside `chrome.exe`, and only for `wowhead.com`.
 
 ## How it works (Windows)
 
-- The WireGuard tunnel lives inside the program (`wireguard-go` + netstack). No virtual network adapter is created and the system's route table is left alone.
+There are two modes.
+
+### Proxy mode (recommended, `divert = false`)
+
+The WinDivert driver is never loaded. The program listens as a SOCKS5 proxy, builds a PAC file from the domains in the rules, serves it at `http://127.0.0.1:<listen+1>/proxy.pac` and registers it as Windows' system proxy setting (`AutoConfigURL`). Browsers send matching domains to the proxy, and the proxy takes them out through the tunnel. While the program is closed the PAC cannot be loaded and browsers connect to every site directly. While it is running, domains in the rules only go out through the tunnel; if the tunnel does not answer they do not fall back to a direct connection.
+
+- ✅ No kernel driver: the anti-cheat of games like Call of Duty (Ricochet, since update 13.3) silently closes the game while the WinDivert driver is loaded. GoodbyeDPI users have the same problem. Proxy mode works alongside them.
+- ✅ No ECH (encrypted SNI) problem: the browser tells the proxy the domain anyway.
+- ✅ The PAC is served over HTTP (Chrome does not load `file://` PAC URLs) and is also written to WinINET's binary settings cache with `InternetSetOption`, so running browsers notice it at once.
+- ⚠️ Rules are domain based; the `exe` line is ignored. Rules without `domains` are skipped.
+
+### Divert mode (default, `divert = true`)
+
 - WinDivert redirects the outgoing TCP connections of the exes in the rule list to a local listener inside the program.
 - The listener reads the domain from the first packet of the connection (TLS SNI or HTTP Host). If the domain is on the list the connection goes through the tunnel, otherwise it goes out directly.
+- ✅ Per-exe rules and "all of the exe's TCP traffic through the tunnel" rules work.
+- ⚠️ It uses a kernel driver, so some anti-cheats refuse to run alongside it.
+
+### Both modes
+
+- The WireGuard tunnel lives inside the program (`wireguard-go` + netstack). No virtual network adapter is created and the system's route table is left alone.
+- If the server stops answering, the tunnel moves to a new UDP port by itself. Connection errors and these moves are written to `basicsplit.log`.
 
 ## Setup (Windows)
 
@@ -18,10 +37,10 @@ Example: VPN only inside `chrome.exe`, and only for `wowhead.com`.
    build.bat
    ```
 
-2. Download [WinDivert 2.2.2](https://github.com/basil00/WinDivert/releases/tag/v2.2.2) and put `WinDivert.dll` and `WinDivert64.sys` from its `x64` folder next to `basicsplit.exe`.
-3. Put the WireGuard profile (`.conf`) from your VPN provider in the same folder.
-4. Copy `basicsplit.example.toml` to `basicsplit.toml`, put your profile's name on the `wireguard` line and edit the rules.
-5. Run `basicsplit.exe`. It asks for administrator rights (WinDivert needs them) and then sits in the system tray.
+2. Put the WireGuard profile (`.conf`) from your VPN provider in the same folder.
+3. Copy `basicsplit.example.toml` to `basicsplit.toml`, put your profile's name on the `wireguard` line and edit the rules. The example uses proxy mode (`divert = false` with a `listen` address); remove the `divert` line for divert mode.
+4. Divert mode only: download [WinDivert 2.2.2](https://github.com/basil00/WinDivert/releases/tag/v2.2.2) and put `WinDivert.dll` and `WinDivert64.sys` from its `x64` folder next to `basicsplit.exe`.
+5. Run `basicsplit.exe`. It asks for administrator rights and then sits in the system tray.
 
 If Windows Firewall asks for permission on the first run, allow it; captured connections reach the program as incoming ones.
 
@@ -83,17 +102,19 @@ On macOS the rules are edited in the Settings window; the file format below is f
 
 ```toml
 wireguard = "profile.conf"
+divert = false            # Windows: proxy mode (recommended); true or leaving it out means divert mode
+listen = "127.0.0.1:1080" # required in proxy mode
 
 [[rule]]
-exe = "chrome.exe"
+exe = "chrome.exe"        # ignored in proxy mode
 domains = ["wowhead.com", "zamimg.com"]
 
 [[rule]]
-exe = "other.exe"   # without domains, all of the exe's TCP traffic goes through the tunnel
+exe = "other.exe"   # without domains, all of the exe's TCP traffic goes through the tunnel (divert mode only)
 ```
 
 - A domain also covers its subdomains (`wowhead.com` → `www.wowhead.com`).
-- Rules are reloaded a few seconds after you save the file. Restart the program for changes to `wireguard` and `listen`.
+- Rules are reloaded a few seconds after you save the file. Restart the program for changes to `wireguard`, `listen` and `divert`.
 
 ## Tray menu (Windows)
 

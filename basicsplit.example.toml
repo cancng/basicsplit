@@ -4,11 +4,17 @@
 # WireGuard profile (path relative to this file)
 wireguard = "profile.conf"
 
-# Optional local SOCKS5 proxy (remove the leading # to turn it on)
-# listen = "127.0.0.1:1080"
+# Windows proxy mode: the WinDivert driver is never loaded (works next to
+# anti-cheats such as CoD's). Traffic is routed by a PAC file + the SOCKS5
+# proxy, and rules are domain based (exe is ignored).
+# For divert mode remove the divert line (or set it to true) and put
+# WinDivert.dll and WinDivert64.sys next to the exe.
+divert = false
+listen = "127.0.0.1:1080"
 
 # One rule per program. A domain also covers its subdomains.
-# Without "domains", all of the program's TCP traffic goes through the tunnel.
+# Without "domains", all of the program's TCP traffic goes through the tunnel
+# (divert mode only).
 [[rule]]
 exe = "chrome.exe"
 domains = [

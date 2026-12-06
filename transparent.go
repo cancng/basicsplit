@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 var echWarning sync.Once
@@ -24,7 +22,7 @@ var echWarning sync.Once
 // it finds out which hostname the client is talking to and picks the tunnel
 // or the direct route. A nil rule means the connection is not subject to any
 // rule and goes out directly.
-func relay(c net.Conn, tnet *netstack.Net, rule *Rule, dst netip.AddrPort) {
+func relay(c net.Conn, tnet *tunnel, rule *Rule, dst netip.AddrPort) {
 	target := dst.String()
 	var peeked []byte
 	useTunnel := rule != nil && len(rule.Domains) == 0
@@ -58,6 +56,7 @@ func relay(c net.Conn, tnet *netstack.Net, rule *Rule, dst netip.AddrPort) {
 		up, err = (&net.Dialer{}).DialContext(ctx, "tcp", target)
 	}
 	if err != nil {
+		logDialError(target, err)
 		return
 	}
 	defer up.Close()

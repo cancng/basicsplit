@@ -9,15 +9,13 @@ import (
 	"net"
 	"strconv"
 	"time"
-
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // proxy is a minimal SOCKS5 server (CONNECT only, no auth) that sends
 // connections to matching domains through the tunnel and everything else
 // out the normal way.
 type proxy struct {
-	tnet *netstack.Net
+	tnet *tunnel
 }
 
 func (p *proxy) listen(addr string) error {
@@ -47,7 +45,7 @@ func (p *proxy) handle(c net.Conn) {
 	defer cancel()
 
 	var up net.Conn
-	if current.Load().matchDomain(host) {
+	if enabled.Load() && current.Load().matchDomain(host) {
 		log.Printf("TUNNEL  %s", target)
 		// hostname is resolved by the tunnel's DNS, so no DNS leak
 		up, err = p.tnet.DialContext(ctx, "tcp", target)
@@ -55,6 +53,7 @@ func (p *proxy) handle(c net.Conn) {
 		up, err = (&net.Dialer{}).DialContext(ctx, "tcp", target)
 	}
 	if err != nil {
+		logDialError(target, err)
 		c.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
 		return
 	}

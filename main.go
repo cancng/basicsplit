@@ -20,12 +20,19 @@ type Rule struct {
 
 type Config struct {
 	WireGuard string `toml:"wireguard" json:"wireguard"`
-	Listen    string `toml:"listen,omitempty" json:"listen"`
+	// Divert=false (Windows only) switches to proxy mode: no WinDivert
+	// driver is loaded (some anti-cheats block the game while it is
+	// present), traffic is routed by a PAC file + the SOCKS5 listener instead.
+	Divert *bool  `toml:"divert,omitempty" json:"divert,omitempty"`
+	Listen string `toml:"listen,omitempty" json:"listen"`
 	// AllowQUIC (macOS only) leaves UDP 443 alone. There it can only be
 	// refused for every program at once, not just the exes in the rules.
 	AllowQUIC bool   `toml:"allow_quic,omitempty" json:"allow_quic"`
 	Rules     []Rule `toml:"rule" json:"rules"`
 }
+
+// divert defaults to true so old configs keep working.
+func (c *Config) divert() bool { return c.Divert == nil || *c.Divert }
 
 var (
 	cfgPath string
@@ -152,18 +159,23 @@ func run() {
 		log.Printf("SOCKS5 listening on %s", cfg.Listen)
 	}
 
+	// proxy mode: no packet redirector at all (Windows only)
+	if !cfg.divert() {
+		runProxyMode(cfg) // does not return
+	}
+
 	r, err := startRedirector(tnet)
 	if err != nil {
 		fatal("%v", err)
 	}
 	cfg.logRules()
-	go watchConfig(r)
+	go watchConfig(r.forgetVerdicts)
 	fatal("%v", r.run())
 }
 
-// watchConfig reloads the rules when the config file is saved. Changes to
-// "wireguard" and "listen" still need a restart.
-func watchConfig(r *redirector) {
+// watchConfig reloads the rules when the config file is saved and then calls
+// onReload. Changes to "wireguard" and "listen" still need a restart.
+func watchConfig(onReload func()) {
 	var last time.Time
 	if st, err := os.Stat(cfgPath); err == nil {
 		last = st.ModTime()
@@ -180,7 +192,7 @@ func watchConfig(r *redirector) {
 			continue
 		}
 		current.Store(cfg)
-		r.forgetVerdicts()
+		onReload()
 		log.Print("config reloaded")
 		cfg.logRules()
 	}

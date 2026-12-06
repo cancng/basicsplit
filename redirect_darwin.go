@@ -18,7 +18,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // exemptGID is a group ID nobody else uses; the process switches to it at
@@ -37,7 +36,7 @@ const pfAnchor = "com.apple/basicsplit"
 // exemptGID are left alone, which keeps our own outgoing connections from
 // looping back.
 type redirector struct {
-	tnet *netstack.Net
+	tnet *tunnel
 	pf   *os.File // /dev/pf, for looking up original destinations
 	port uint16
 	ipv6 bool
@@ -48,7 +47,7 @@ type redirector struct {
 	stopped bool
 }
 
-func startRedirector(tnet *netstack.Net) (*redirector, error) {
+func startRedirector(tnet *tunnel) (*redirector, error) {
 	pf, err := os.OpenFile("/dev/pf", os.O_RDWR, 0)
 	if err != nil {
 		return nil, fmt.Errorf("could not open /dev/pf: %w", err)
