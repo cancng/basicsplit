@@ -74,6 +74,7 @@ func (r *redirector) serve(c net.Conn) {
 		up, err = (&net.Dialer{}).DialContext(ctx, "tcp", target)
 	}
 	if err != nil {
+		logDialError(target, err)
 		return
 	}
 	defer up.Close()

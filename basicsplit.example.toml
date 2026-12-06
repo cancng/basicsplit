@@ -3,11 +3,14 @@
 # WireGuard profili (bu dosyaya gore goreli yol)
 wireguard = "profil.conf"
 
-# Istege bagli yerel SOCKS5 proxy (acmak icin satirin basindaki # isaretini sil)
-# listen = "127.0.0.1:1080"
+# Proxy modu: WinDivert surucusu hic yuklenmez (CoD gibi anti-cheat'li
+# oyunlarla uyumlu). Trafik PAC dosyasi + SOCKS5 proxy ile yonlendirilir.
+divert = false
+listen = "127.0.0.1:1080"
 
-# Her kural bir exe icindir. Bir alan adi yazinca alt alan adlari da dahil olur.
-# "domains" hic yazilmazsa o exe'nin tum TCP trafigi tunelden gecer.
+# Proxy modunda kurallar alan adi bazlidir (exe yok sayilir).
+# Divert modu (divert = true veya satiri sil) icin WinDivert.dll ve
+# WinDivert64.sys dosyalari exe'nin yaninda olmali.
 [[rule]]
 exe = "chrome.exe"
 domains = [

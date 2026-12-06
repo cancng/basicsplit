@@ -23,7 +23,7 @@ var errResolve = errors.New("Endpoint cozulemedi")
 
 // startTunnel reads a standard WireGuard .conf file and brings up a userspace
 // tunnel. No network adapter is created and no system routes are touched.
-func startTunnel(confPath string) (*netstack.Net, error) {
+func startTunnel(confPath string) (*tunnel, error) {
 	f, err := os.Open(confPath)
 	if err != nil {
 		return nil, err
@@ -124,14 +124,18 @@ func startTunnel(confPath string) (*netstack.Net, error) {
 	if err != nil {
 		return nil, err
 	}
-	dev := device.NewDevice(tdev, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "wg: "))
+	// not NewDefaultBind: on Windows that is the RIO bind, whose receiver
+	// stops for good after a single ICMP port unreachable
+	dev := device.NewDevice(tdev, conn.NewStdNetBind(), wgLogger())
 	if err := dev.IpcSet(uapi.String()); err != nil {
 		return nil, err
 	}
 	if err := dev.Up(); err != nil {
 		return nil, err
 	}
-	return tnet, nil
+	t := &tunnel{Net: tnet, dev: dev, probe: net.JoinHostPort(dns[0].String(), "53")}
+	go t.monitor()
+	return t, nil
 }
 
 func splitList(s string) []string {

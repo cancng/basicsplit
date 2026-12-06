@@ -10,7 +10,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 var (
@@ -54,7 +53,7 @@ type udpVerdict struct {
 // packet as inbound, so the listener sees the original destination IP as its
 // peer.
 type redirector struct {
-	tnet      *netstack.Net
+	tnet      *tunnel
 	handle    uintptr
 	ln        net.Listener
 	proxyPort uint16
@@ -65,7 +64,7 @@ type redirector struct {
 	procs procCache
 }
 
-func startRedirector(tnet *netstack.Net) (*redirector, error) {
+func startRedirector(tnet *tunnel) (*redirector, error) {
 	if err := windivert.Load(); err != nil {
 		return nil, fmt.Errorf("WinDivert.dll yuklenemedi (exe ile ayni klasorde olmali): %w", err)
 	}

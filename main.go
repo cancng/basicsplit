@@ -25,9 +25,16 @@ type Rule struct {
 
 type Config struct {
 	WireGuard string `toml:"wireguard"`
-	Listen    string `toml:"listen"`
-	Rules     []Rule `toml:"rule"`
+	// Divert=false switches to proxy mode: no WinDivert driver is loaded
+	// (some anti-cheats block the game while it is present), traffic is
+	// routed by a PAC file + the SOCKS5 listener instead.
+	Divert *bool `toml:"divert"`
+	Listen  string `toml:"listen"`
+	Rules   []Rule `toml:"rule"`
 }
+
+// divert defaults to true so old configs keep working.
+func (c *Config) divert() bool { return c.Divert == nil || *c.Divert }
 
 var (
 	cfgPath string
@@ -170,10 +177,14 @@ func main() {
 
 	waitForTaskbar()
 	systray.Run(func() { onReady(logPath) }, nil)
-	if !quitting.Load() {
-		log.Print("tray simgesi olusturulamadi, simgesiz devam ediliyor")
-		select {}
+	if quitting.Load() {
+		if !current.Load().divert() {
+			removePAC()
+		}
+		return
 	}
+	log.Print("tray simgesi olusturulamadi, simgesiz devam ediliyor")
+	select {}
 }
 
 // NOTIFYICONDATAW
@@ -265,18 +276,44 @@ func run() {
 		log.Printf("SOCKS5 %s uzerinde dinleniyor", cfg.Listen)
 	}
 
+	// proxy mode: no WinDivert at all
+	if !cfg.divert() {
+		if cfg.Listen == "" {
+			fatal("divert = false iken listen ayarlanmali (orn. listen = \"127.0.0.1:1080\"))")
+		}
+		cleanupWinDivert()
+		for _, r := range cfg.Rules {
+			if len(r.Domains) == 0 {
+				log.Printf("UYARI: '%s' kuralinda alan adi yok; proxy modu alan adi bazlidir, kural yok sayildi", r.Exe)
+			}
+		}
+		pacAddr := pacListenAddr(cfg.Listen)
+		serve, err := servePAC(cfg.Listen, pacAddr)
+		if err != nil {
+			fatal("PAC sunucusu baslatilamadi (%s): %v", pacAddr, err)
+		}
+		go func() { fatal("PAC sunucusu: %v", serve()) }()
+		registerPAC(pacAddr)
+		go watchConfig(func() {
+			writePACFile(cfg.Listen)
+			registerPAC(pacAddr)
+		})
+		log.Print("proxy modu aktif (WinDivert yuklu degil)")
+		select {} // the SOCKS5 goroutine above fatals on error
+	}
+
 	r, err := startRedirector(tnet)
 	if err != nil {
 		fatal("%v", err)
 	}
 	cfg.logRules()
-	go watchConfig(r)
+	go watchConfig(r.forgetVerdicts)
 	fatal("%v", r.run())
 }
 
-// watchConfig reloads the rules when the config file is saved. Changes to
-// "wireguard" and "listen" still need a restart.
-func watchConfig(r *redirector) {
+// watchConfig reloads the rules when the config file is saved and then calls
+// onReload. Changes to "wireguard" and "listen" still need a restart.
+func watchConfig(onReload func()) {
 	var last time.Time
 	if st, err := os.Stat(cfgPath); err == nil {
 		last = st.ModTime()
@@ -293,7 +330,7 @@ func watchConfig(r *redirector) {
 			continue
 		}
 		current.Store(cfg)
-		r.forgetVerdicts()
+		onReload()
 		log.Print("config yeniden yuklendi")
 		cfg.logRules()
 	}
